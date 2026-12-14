@@ -15,7 +15,7 @@ class $modify(SizePlayer, PlayerObject) {
     struct Fields {
         float userScale = 1.0f;
         bool cWasDown = false;
-        bool showedAlert = false;
+        double baseGravity = 0.0;
     };
 
     void update(float dt) {
@@ -24,18 +24,39 @@ class $modify(SizePlayer, PlayerObject) {
         auto pl = PlayLayer::get();
         if (!pl || pl->m_player1 != this) return;
 
-        if (!m_fields->showedAlert) {
-            m_fields->showedAlert = true;
-            FLAlertLayer::create("SizeMod", "Mod works! Z = smaller, X = bigger, C = reset", "OK")->show();
+        auto& f = m_fields;
+
+        // Запоминаем обычную гравитацию уровня один раз
+        if (f->baseGravity <= 0.0) {
+            f->baseGravity = this->m_gravity;
         }
 
-        auto& s = m_fields->userScale;
-        if (isKeyDown('Z')) s = std::max(0.05f, s - 0.01f);
-        if (isKeyDown('X')) s = std::min(20.0f, s + 0.01f);
-        if (isKeyDown('C') && !m_fields->cWasDown) s = 1.0f;
-        m_fields->cWasDown = isKeyDown('C');
+        auto& s = f->userScale;
+        if (isKeyDown('Z')) s = std::max(0.2f, s - 0.01f);
+        if (isKeyDown('X')) s = std::min(3.0f, s + 0.01f);
+        if (isKeyDown('C') && !f->cWasDown) s = 1.0f;
+        f->cWasDown = isKeyDown('C');
 
-        // Ставим масштаб напрямую, без перехватов и умножений
+        // Визуальный размер
         PlayerObject::setScale(s);
+
+        // Чем больше игрок — тем слабее гравитация
+        this->m_gravity = f->baseGravity / std::max(1.0f, s);
+    }
+
+    // Хитбокс: подгоняем прямоугольник препятствия под размер игрока
+    bool collidedWithObject(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck, bool skipPre) {
+        auto pl = PlayLayer::get();
+        if (pl && pl->m_player1 == this) {
+            float s = m_fields->userScale;
+            if (s != 1.0f) {
+                float delta = (s - 1.0f) * 15.0f; // 15 = половина базового размера игрока
+                rect.origin.x -= delta;
+                rect.origin.y -= delta;
+                rect.size.width += delta * 2.0f;
+                rect.size.height += delta * 2.0f;
+            }
+        }
+        return PlayerObject::collidedWithObject(dt, obj, rect, skipCheck, skipPre);
     }
 };
