@@ -41,22 +41,22 @@ class $modify(SizePlayer, PlayerObject) {
         PlayerObject::setScale(s);
 
         // Чем больше игрок — тем слабее гравитация
-        this->m_gravity = f->baseGravity / std::max(1.0f, s);
+        this->m_gravity = static_cast<float>(f->baseGravity / std::max(1.0f, s));
     }
 
     // Хитбокс: подгоняем прямоугольник препятствия под размер игрока
-    bool collidedWithObject(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck, bool skipPre) {
+    bool collidedWithObject(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck) {
         auto pl = PlayLayer::get();
         if (pl && pl->m_player1 == this) {
             float s = m_fields->userScale;
             if (s != 1.0f) {
-                float delta = (s - 1.0f) * 15.0f; // 15 = половина базового размера игрока
+                float delta = (s - 1.0f) * 15.0f;
                 rect.origin.x -= delta;
                 rect.origin.y -= delta;
                 rect.size.width += delta * 2.0f;
                 rect.size.height += delta * 2.0f;
             }
         }
-        return PlayerObject::collidedWithObject(dt, obj, rect, skipCheck, skipPre);
+        return PlayerObject::collidedWithObject(dt, obj, rect, skipCheck);
     }
 };
