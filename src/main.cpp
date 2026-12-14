@@ -1,6 +1,7 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayerObject.hpp>
 #include <algorithm>
+#include <cmath>
 
 using namespace geode::prelude;
 
@@ -16,6 +17,8 @@ class $modify(SizePlayer, PlayerObject) {
         float userScale = 1.0f;
         bool cWasDown = false;
         double baseGravity = 0.0;
+        int loggedA = 0;
+        int loggedB = 0;
     };
 
     void update(float dt) {
@@ -26,8 +29,7 @@ class $modify(SizePlayer, PlayerObject) {
 
         auto& f = m_fields;
 
-        // Запоминаем обычную гравитацию уровня один раз
-        if (f->baseGravity <= 0.0) {
+        if (f->baseGravity == 0.0) {
             f->baseGravity = this->m_gravity;
         }
 
@@ -37,25 +39,35 @@ class $modify(SizePlayer, PlayerObject) {
         if (isKeyDown('C') && !f->cWasDown) s = 1.0f;
         f->cWasDown = isKeyDown('C');
 
-        // Визуальный размер
-        PlayerObject::setScale(s);
+        // Визуал: масштабируем внутренний слой и выравниваем низ по низу хитбокса
+        if (auto* main = this->m_mainLayer) {
+            main->setScale(s);
+            float offset = (s - 1.0f) * 15.0f;
+            if (this->m_isUpsideDown) offset = -offset;
+            main->setPositionY(offset);
+        }
 
-        // Чем больше игрок — тем слабее гравитация
-        this->m_gravity = static_cast<float>(f->baseGravity / std::max(1.0f, s));
+        // Гравитация: высота прыжка пропорциональна размеру.
+        // Маленький прыгает ниже, большой — выше. Знак сохраняем для порталов.
+        double sign = this->m_gravity < 0 ? -1.0 : 1.0;
+        this->m_gravity = sign * std::fabs(f->baseGravity) / s;
     }
 
-    // Хитбокс: подгоняем прямоугольник препятствия под размер игрока
+    // Диагностика: какой путь коллизий вообще вызывается и с каким ректом
+    bool collidedWithObjectInternal(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck) {
+        auto pl = PlayLayer::get();
+        if (pl && pl->m_player1 == this && m_fields->loggedA < 10) {
+            m_fields->loggedA++;
+            log::info("[A internal] scale={} rect={}x{}", m_fields->userScale, rect.size.width, rect.size.height);
+        }
+        return PlayerObject::collidedWithObjectInternal(dt, obj, rect, skipCheck);
+    }
+
     bool collidedWithObject(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck) {
         auto pl = PlayLayer::get();
-        if (pl && pl->m_player1 == this) {
-            float s = m_fields->userScale;
-            if (s != 1.0f) {
-                float delta = (s - 1.0f) * 15.0f;
-                rect.origin.x -= delta;
-                rect.origin.y -= delta;
-                rect.size.width += delta * 2.0f;
-                rect.size.height += delta * 2.0f;
-            }
+        if (pl && pl->m_player1 == this && m_fields->loggedB < 10) {
+            m_fields->loggedB++;
+            log::info("[B outer] scale={} rect={}x{}", m_fields->userScale, rect.size.width, rect.size.height);
         }
         return PlayerObject::collidedWithObject(dt, obj, rect, skipCheck);
     }
