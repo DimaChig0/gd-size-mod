@@ -1,22 +1,37 @@
 name: Build
-on: [push, workflow_dispatch]
-env:
-  CMAKE_POLICY_VERSION_MINIMUM: 3.5
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
 jobs:
   build:
-runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        configuration:
+          - win
+    runs-on: windows-2022
 
+    name: Build
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Build
+      - name: Build the mod
         uses: geode-sdk/build-geode-mod@main
-        id: build
+        with:
+          bindings: |
+            geode-sdk/bindings
+          configure-preset: win
+          build-preset: win
 
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
-          name: Build Output
-          path: ${{ steps.build.outputs.build-output }}
+          name: gd-size-mod-win
+          path: |
+            build/*.geode
+            build/*.zip
