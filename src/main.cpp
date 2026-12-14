@@ -17,8 +17,7 @@ class $modify(SizePlayer, PlayerObject) {
         float userScale = 1.0f;
         bool cWasDown = false;
         double baseGravity = 0.0;
-        int loggedA = 0;
-        int loggedB = 0;
+        double prevVelY = 0.0;
     };
 
     void update(float dt) {
@@ -28,47 +27,37 @@ class $modify(SizePlayer, PlayerObject) {
         if (!pl || pl->m_player1 != this) return;
 
         auto& f = m_fields;
+        float s = f->userScale;
 
         if (f->baseGravity == 0.0) {
-            f->baseGravity = this->m_gravity;
+            f->baseGravity = std::fabs(this->m_gravity);
         }
 
-        auto& s = f->userScale;
-        if (isKeyDown('Z')) s = std::max(0.2f, s - 0.01f);
-        if (isKeyDown('X')) s = std::min(3.0f, s + 0.01f);
-        if (isKeyDown('C') && !f->cWasDown) s = 1.0f;
+        // 1) Прыжок: поймали толчок от земли — масштабируем его под размер
+        double vel = this->m_yVelocity;
+        if (std::fabs(f->prevVelY) < 1.0 && std::fabs(vel) > 5.0) {
+            this->m_yVelocity = vel * s;
+        }
+        f->prevVelY = this->m_yVelocity;
+
+        // 2) Гравитация: масштаб x размер (сохраняем знак для порталов).
+        //    Толчок и гравитация растут одинаково -> время полёта обычное,
+        //    значит один оборот за прыжок, а высота прыжка равна размеру.
+        double sign = this->m_gravity < 0 ? -1.0 : 1.0;
+        this->m_gravity = sign * f->baseGravity * s;
+
+        // 3) Управление
+        if (isKeyDown('Z')) f->userScale = std::max(0.2f, f->userScale - 0.01f);
+        if (isKeyDown('X')) f->userScale = std::min(3.0f, f->userScale + 0.01f);
+        if (isKeyDown('C') && !f->cWasDown) f->userScale = 1.0f;
         f->cWasDown = isKeyDown('C');
 
-        // Визуал: масштабируем внутренний слой и выравниваем низ по низу хитбокса
+        // 4) Визуал: масштаб внутреннего слоя + выравнивание низа по хитбоксу
         if (auto* main = this->m_mainLayer) {
             main->setScale(s);
             float offset = (s - 1.0f) * 15.0f;
             if (this->m_isUpsideDown) offset = -offset;
             main->setPositionY(offset);
         }
-
-        // Гравитация: высота прыжка пропорциональна размеру.
-        // Маленький прыгает ниже, большой — выше. Знак сохраняем для порталов.
-        double sign = this->m_gravity < 0 ? -1.0 : 1.0;
-        this->m_gravity = sign * std::fabs(f->baseGravity) / s;
-    }
-
-    // Диагностика: какой путь коллизий вообще вызывается и с каким ректом
-    bool collidedWithObjectInternal(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck) {
-        auto pl = PlayLayer::get();
-        if (pl && pl->m_player1 == this && m_fields->loggedA < 10) {
-            m_fields->loggedA++;
-            log::info("[A internal] scale={} rect={}x{}", m_fields->userScale, rect.size.width, rect.size.height);
-        }
-        return PlayerObject::collidedWithObjectInternal(dt, obj, rect, skipCheck);
-    }
-
-    bool collidedWithObject(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck) {
-        auto pl = PlayLayer::get();
-        if (pl && pl->m_player1 == this && m_fields->loggedB < 10) {
-            m_fields->loggedB++;
-            log::info("[B outer] scale={} rect={}x{}", m_fields->userScale, rect.size.width, rect.size.height);
-        }
-        return PlayerObject::collidedWithObject(dt, obj, rect, skipCheck);
     }
 };
