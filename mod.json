@@ -1,12 +1,58 @@
 {
-    "geode": "6.0.0",
-    "gd": {
-        "win": "2.2091"
-    },
-    "id": "you.size-hitbox-test",
-    "name": "Size & Hitbox Test",
-    "version": "v1.0.0",
-    "developer": "you",
-    "description": "Z/X - change size and hitbox, C - reset. Test mod.",
-    "tags": ["gameplay"]
+    "geode": "3.5.0",
+    "id": "user.size-player",
+    "name": "Size Player",
+    "version": "1.0.0",
+    "developer": "DimaChig",
+    "description": "Изменение размера куба: плавная физика, хитбоксы по размеру, переворот",
+    "settings": {
+        "controls-title": { "type": "title", "name": "Клавиши" },
+        "grow-key": {
+            "type": "keybind",
+            "name": "Увеличить",
+            "description": "Каждое нажатие делает куб больше",
+            "default": "X"
+        },
+        "shrink-key": {
+            "type": "keybind",
+            "name": "Уменьшить",
+            "description": "Каждое нажатие делает куб меньше",
+            "default": "Z"
+        },
+        "reset-key": {
+            "type": "keybind",
+            "name": "Сброс размера",
+            "default": "C"
+        },
+        "sizes-title": { "type": "title", "name": "Размеры" },
+        "min-scale": {
+            "type": "float",
+            "name": "Минимальный размер",
+            "default": 0.2,
+            "min": 0.1,
+            "max": 1.0,
+            "control": { "slider": true, "slider-step": 0.05 }
+        },
+        "max-scale": {
+            "type": "float",
+            "name": "Максимальный размер",
+            "default": 3.0,
+            "min": 1.0,
+            "max": 5.0,
+            "control": { "slider": true, "slider-step": 0.1 }
+        },
+        "physics-title": { "type": "title", "name": "Физика" },
+        "smooth-jump": {
+            "type": "bool",
+            "name": "Плавный прыжок",
+            "description": "Прыжок растёт мягче вместе с кубом",
+            "default": true
+        },
+        "soft-fall": {
+            "type": "bool",
+            "name": "Мягкое падение",
+            "description": "Ограничивает скорость падения",
+            "default": true
+        }
+    }
 }
