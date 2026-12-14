@@ -1,32 +1,59 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/PlayerObject.hpp>
+#include <Geode/loader/SettingV3.hpp>
+#include <Geode/loader/GameEvent.hpp>
 #include <algorithm>
 #include <cmath>
 
 using namespace geode::prelude;
 
-// Плавность прыжка: 0.5 = мягко, 1.0 = резко по размеру
-static constexpr float JUMP_EXPONENT = 0.5f;
-// Мягкость падения: меньше — воздушнее, больше — тяжелее
-static constexpr double MAX_FALL_SPEED = 15.0;
+// Текущий размер — глобальный, меняется клавишами из настроек мода
+static float g_userScale = 1.0f;
+static int g_announced = 0;
 
-#ifdef GEODE_IS_WINDOWS
-#include <windows.h>
-static bool isKeyDown(int key) {
-    return (GetAsyncKeyState(key) & 0x8000) != 0;
+static float clampToSettings(float s) {
+    float mn = (float)Mod::get()->getSettingValue<double>("min-scale");
+    float mx = (float)Mod::get()->getSettingValue<double>("max-scale");
+    return std::clamp(s, mn, mx);
 }
-#endif
+
+// Регистрация клавиш — значение берётся из настроек мода,
+// пользователь может переназначить их в меню Geode
+$on_mod(Loaded) {
+    listenForKeybindSettingPresses("shrink-key",
+        [](Keybind const&, bool down, bool repeat, double) {
+            if (down && !repeat)
+                g_userScale = clampToSettings(g_userScale - 0.15f);
+        });
+    listenForKeybindSettingPresses("grow-key",
+        [](Keybind const&, bool down, bool repeat, double) {
+            if (down && !repeat)
+                g_userScale = clampToSettings(g_userScale + 0.15f);
+        });
+    listenForKeybindSettingPresses("reset-key",
+        [](Keybind const&, bool down, bool repeat, double) {
+            if (down && !repeat) g_userScale = 1.0f;
+        });
+}
+
+// Масштабируем хитбокс: низ на месте (обычная гравитация),
+// верх на месте (перевёрнутая) — куб всегда стоит на опоре
+static void scaleRect(cocos2d::CCRect& r, float s, bool flipped) {
+    float cx = r.origin.x + r.size.width * 0.5f;
+    float w = r.size.width * s;
+    float h = r.size.height * s;
+    r.origin.x = cx - w * 0.5f;
+    if (flipped) r.origin.y = r.origin.y + r.size.height - h;
+    r.size.width = w;
+    r.size.height = h;
+}
 
 class $modify(SizePlayer, PlayerObject) {
     struct Fields {
-        float userScale = 1.0f;
-        bool cWasDown = false;
         double baseGravity = 0.0;
         double prevVel = 0.0;
         int cooldown = 0;
-        int announced = 0;
         int logged = 0;
-        bool nativeVisual = false; // масштабирует ли нас родной путь игры
     };
 
     void update(float dt) {
@@ -36,19 +63,14 @@ class $modify(SizePlayer, PlayerObject) {
         if (!pl || pl->m_player1 != this) return;
 
         auto& f = m_fields;
-        if (f->announced++ == 0) log::info("[SizePlayer] v11 активен");
+        if (g_announced++ == 0) log::info("[SizePlayer] 1.0 запущен");
         if (f->baseGravity == 0.0) f->baseGravity = std::fabs(this->m_gravity);
 
-        // Управление размером
-        if (isKeyDown('Z')) f->userScale = std::max(0.2f, f->userScale - 0.01f);
-        if (isKeyDown('X')) f->userScale = std::min(3.0f, f->userScale + 0.01f);
-        if (isKeyDown('C') && !f->cWasDown) f->userScale = 1.0f;
-        f->cWasDown = isKeyDown('C');
+        float s = clampToSettings(g_userScale);
+        bool smooth = Mod::get()->getSettingValue<bool>("smooth-jump");
+        float k = std::pow(s, smooth ? 0.5f : 1.0f);
 
-        float s = f->userScale;
-        float k = std::pow(s, JUMP_EXPONENT);
-
-        // Импульс прыжка/орба/трамплина: мягкое масштабирование по корню
+        // Импульс прыжка/орба/трамплина — масштабируем один раз за событие
         if (f->cooldown > 0) f->cooldown--;
         double vel = this->m_yVelocity;
         if (f->cooldown == 0 && std::fabs(vel - f->prevVel) > 6.0) {
@@ -57,70 +79,42 @@ class $modify(SizePlayer, PlayerObject) {
         }
         f->prevVel = this->m_yVelocity;
 
-        // Гравитация по корню: время полёта обычное, один оборот за прыжок
+        // Гравитация по размеру: время полёта обычное, один оборот за прыжок
         double signNow = (this->m_gravity < 0) ? -1.0 : 1.0;
+        if (std::fabs(this->m_gravity) < 0.0001) signNow = 1.0;
         this->m_gravity = signNow * f->baseGravity * k;
 
-        // Мягкое падение: не даём разгоняться вниз слишком сильно
-        double maxFall = MAX_FALL_SPEED * k;
-        if (signNow > 0) {
-            if (this->m_yVelocity < -maxFall) this->m_yVelocity = -maxFall;
-        } else {
-            if (this->m_yVelocity > maxFall) this->m_yVelocity = maxFall;
-        }
-
-        // РОДНОЙ ПУТЬ: пишем масштаб в переменную размера игрока
-        // и вызываем игровой setScale (его переопределение) — тот же путь,
-        // что у порталов размера. Игра сама правит визуал и коллизии.
-        if (std::fabs(this->getScale() - s) > 0.001f) {
-            this->m_vehicleSize = s;
-            this->setScale(s);
-            if (f->logged < 1) {
-                f->logged = 1;
-                log::info("[SizePlayer] setScale({}) применён", s);
+        // Мягкое падение
+        if (Mod::get()->getSettingValue<bool>("soft-fall")) {
+            double maxFall = 15.0 * k;
+            if (signNow > 0) {
+                if (this->m_yVelocity < -maxFall) this->m_yVelocity = -maxFall;
+            } else {
+                if (this->m_yVelocity > maxFall) this->m_yVelocity = maxFall;
             }
         }
 
-        // Проверка: занялся ли визуалом родной путь игры
-        auto* main = this->m_mainLayer;
-        if (main) {
-            float ms = main->getScale();
-            if (std::fabs(ms - s) < 0.01f) {
-                f->nativeVisual = true;
-            } else if (std::fabs(ms - 1.0f) < 0.01f) {
-                // игра не масштабировала визуал — подстраховка вручную
-                f->nativeVisual = false;
-                float sgn = this->m_isUpsideDown ? -1.0f : 1.0f;
-                main->setScaleX(s);
-                main->setScaleY(s * sgn);
-                main->setPositionY((s - 1.0f) * 15.0f * sgn);
-            }
+        // Визуал: масштаб от центра, переворот игры сохраняем,
+        // сдвиг вниз держит куб на земле (или на потолке при перевороте)
+        if (auto* main = this->m_mainLayer) {
+            float sgnY = (main->getScaleY() < 0) ? -1.0f : 1.0f;
+            main->setScaleX(s);
+            main->setScaleY(s * sgnY);
+            float sgn = this->m_isUpsideDown ? -1.0f : 1.0f;
+            main->setPositionY((s - 1.0f) * 15.0f * sgn);
         }
     }
 
-    // Подстраховка хитбокса на блоках: если игра отдала НЕмасштабированную
-    // коробку (~30 пикселей) — масштабируем её сами, под размер куба.
-    static bool tryScaleRect(cocos2d::CCRect& rect, float s, bool flipped) {
-        if (std::fabs(rect.size.width - 30.0f) > 2.0f) return false; // уже родная
-        float cx = rect.origin.x + rect.size.width * 0.5f;
-        if (flipped) {
-            rect.origin.y = rect.origin.y + rect.size.height - 30.0f * s;
-        }
-        rect.origin.x = cx - 15.0f * s;
-        rect.size.width = 30.0f * s;
-        rect.size.height = 30.0f * s;
-        return true;
-    }
-
+    // Хитбокс для столкновений с объектами — масштабируется под размер
     bool collidedWithObjectInternal(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck) {
         auto pl = PlayLayer::get();
         if (pl && pl->m_player1 == this) {
-            float s = m_fields->userScale;
+            float s = clampToSettings(g_userScale);
             if (std::fabs(s - 1.0f) > 0.0001f) {
-                bool scaled = tryScaleRect(rect, s, this->m_isUpsideDown);
-                if (scaled && m_fields->logged < 4) {
+                scaleRect(rect, s, this->m_isUpsideDown);
+                if (m_fields->logged < 3) {
                     m_fields->logged++;
-                    log::info("[hitbox] подстраховали коробку {}x{} (scale={})",
+                    log::info("[hitbox] {}x{} при размере {}",
                         rect.size.width, rect.size.height, s);
                 }
             }
@@ -131,9 +125,9 @@ class $modify(SizePlayer, PlayerObject) {
     bool collidedWithObject(float dt, GameObject* obj, cocos2d::CCRect rect, bool skipCheck) {
         auto pl = PlayLayer::get();
         if (pl && pl->m_player1 == this) {
-            float s = m_fields->userScale;
+            float s = clampToSettings(g_userScale);
             if (std::fabs(s - 1.0f) > 0.0001f) {
-                tryScaleRect(rect, s, this->m_isUpsideDown);
+                scaleRect(rect, s, this->m_isUpsideDown);
             }
         }
         return PlayerObject::collidedWithObject(dt, obj, rect, skipCheck);
