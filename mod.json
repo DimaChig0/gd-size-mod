@@ -1,6 +1,8 @@
 {
     "geode": "6.0.0",
-    "gd": 2.2091,
+    "gd": {
+        "win": "2.2091"
+    },
     "id": "you.size-hitbox-test",
     "name": "Size & Hitbox Test",
     "version": "v1.0.0",
