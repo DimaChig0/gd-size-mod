@@ -14,20 +14,15 @@ jobs:
         configuration:
           - win
     runs-on: windows-2022
-
     name: Build
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
       - name: Build the mod
         uses: geode-sdk/build-geode-mod@main
         with:
-          bindings: |
-            geode-sdk/bindings
           configure-preset: win
           build-preset: win
-
       - name: Upload
         uses: actions/upload-artifact@v4
         with:
