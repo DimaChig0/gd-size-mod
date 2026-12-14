@@ -1,3 +1,4 @@
+#include <Geode/modify/PlayerObject.hpp>
 #include <Geode/Geode.hpp>
 #include <Geode/binding/PlayLayer.hpp>
 #include <Geode/modify/PlayLayer.hpp>
@@ -52,3 +53,18 @@ class $modify(SizePlayLayer, PlayLayer) {
     }
 };
 
+
+class $modify(SizePlayer, PlayerObject) {
+    bool collidedWithObject(float dt, GameObject* object, cocos2d::CCRect rect, bool skipCheck) {
+        float s = this->getScale();
+        if (s != 1.0f) {
+            float w = rect.size.width * s;
+            float h = rect.size.height * s;
+            rect.origin.x += (rect.size.width - w) * 0.5f;
+            rect.origin.y += (rect.size.height - h) * 0.5f;
+            rect.size.width = w;
+            rect.size.height = h;
+        }
+        return SizePlayer::collidedWithObject(dt, object, rect, skipCheck);
+    }
+};
