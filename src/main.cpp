@@ -17,8 +17,8 @@ class $modify(SizeMod, PlayLayer) {
         bool cWasDown = false;
     };
 
-    bool init(GJGameLevel* level, bool useReplay, bool dontCreateObjects) {
-        if (!PlayLayer::init(level, useReplay, dontCreateObjects)) return false;
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (!PlayLayer::init(level, dontCreateObjects)) return false;
         m_fields->scale = 1.0f;
         return true;
     }
@@ -37,7 +37,7 @@ class $modify(SizeMod, PlayLayer) {
 
         if (p->getScale() != s) {
             p->setScale(s);
-            p->m_playerScale = s;
+            p->updatePlayerScale();
         }
 #endif
     }
